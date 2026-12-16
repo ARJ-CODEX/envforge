@@ -1,0 +1,53 @@
+{
+  "name": "envforge",
+  "version": "1.0.0",
+  "description": "EnvForge by A.R.J: environment variable viewer with secret redaction, PATH analysis, and a safe editor for environment.d and .profile user environment files.",
+  "main": "main.js",
+  "author": "A.R.J",
+  "homepage": "https://github.com/ARJ-CODEX",
+  "private": true,
+  "desktopName": "EnvForge",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "simulate": "node tests/simulate.mjs",
+    "bench": "node tools/bench.mjs",
+    "dist:linux": "electron-builder --linux AppImage deb --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.arj.envforge",
+    "productName": "EnvForge",
+    "asar": true,
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "core.js", "engine.js", "index.html", "style.css", "app.js", "guide.js", "icon-192.png", "icon-512.png", "LICENSE", "GUIDE.md"],
+    "linux": {
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] },
+        { "target": "deb", "arch": ["x64"] }
+      ],
+      "category": "Utility",
+      "icon": "icon-512.png",
+      "artifactName": "EnvForge-${version}-linux-${arch}.${ext}",
+      "maintainer": "A.R.J <ARJ-CODEX@users.noreply.github.com>",
+      "synopsis": "Environment variable viewer and safe user-environment editor by A.R.J.",
+      "description": "EnvForge by A.R.J: current process environment with secret redaction and per-variable reveal, PATH analysis with duplicate and missing-entry checks, safe editing of ~/.config/environment.d/*.conf and the ~/.profile managed block with preview, confirmation, and backups, PATH comparison, backup restore, and always-redacted report export. https://github.com/ARJ-CODEX",
+      "syncDesktopName": true,
+      "desktop": {
+        "entry": {
+          "Name": "EnvForge",
+          "Comment": "Environment variables and PATH by A.R.J",
+          "Categories": "Utility;System;",
+          "Keywords": "environment;variables;path;env;profile;ubuntu;",
+          "StartupWMClass": "EnvForge"
+        }
+      }
+    },
+    "deb": {
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libdrm2", "libgbm1", "libasound2"]
+    }
+  }
+}

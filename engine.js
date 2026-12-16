@@ -1,0 +1,433 @@
+'use strict';
+/* EnvForge engine by A.R.J. All filesystem access lives here.
+   - Symlink-safe: any symlink component below the home directory, or a
+     symlinked target file, refuses the operation (fail-closed).
+   - Edits are two-phase: plan (exact preview + one-time token) then
+     confirm (re-checks the file is unchanged, writes a timestamped
+     backup, then an atomic replace). Cancel discards the plan.
+   - No shell anywhere. The only child process is a fixed-argument
+     `systemctl --user show-environment` via execFile, tracked and killed
+     on quit. Secret values are never logged. */
+const fs = require('fs');
+const fsp = require('fs/promises');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const core = require('./core');
+
+const MAX_FILE = 1024 * 1024;
+const PLAN_TTL_MS = 5 * 60 * 1000;
+const BACKUP_RE = /^(.+)\.envforge-backup-(\d{8}-\d{6}-\d{3})$/;
+
+function hash(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
+function stamp(d = new Date()) {
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`;
+}
+
+function createEngine(opts = {}) {
+  const homeDir = opts.homeDir || os.homedir();
+  const getEnv = opts.getEnv || (() => process.env);
+  const plans = new Map();
+  const children = new Set();
+  let pathCache = { key: null, at: 0, value: null };
+
+  const envDir = path.join(homeDir, '.config', 'environment.d');
+  const profilePath = path.join(homeDir, '.profile');
+
+  /* Refuse if any existing component below home is a symlink. The home
+     directory itself may legitimately be reached through a symlink. */
+  async function assertSafeDir(dir) {
+    const rel = path.relative(homeDir, dir);
+    if (rel.startsWith('..')) throw new Error('Path escapes the home directory.');
+    let cur = homeDir;
+    for (const part of rel.split(path.sep).filter(Boolean)) {
+      cur = path.join(cur, part);
+      let st;
+      try { st = await fsp.lstat(cur); }
+      catch (e) { if (e.code === 'ENOENT') return; throw e; }
+      if (st.isSymbolicLink()) throw new Error(`Refusing to follow symlinked directory: ${cur}`);
+      if (!st.isDirectory()) throw new Error(`Not a directory: ${cur}`);
+    }
+  }
+  async function readTarget(filePath) {
+    await assertSafeDir(path.dirname(filePath));
+    let st;
+    try { st = await fsp.lstat(filePath); }
+    catch (e) {
+      if (e.code === 'ENOENT') return { exists: false, text: '', mode: null };
+      throw e;
+    }
+    if (st.isSymbolicLink()) throw new Error(`Refusing to edit symlinked file: ${filePath}`);
+    if (!st.isFile()) throw new Error(`Not a regular file: ${filePath}`);
+    if (st.size > MAX_FILE) throw new Error(`File is too large to edit safely (over ${MAX_FILE} bytes): ${filePath}`);
+    const text = await fsp.readFile(filePath, 'utf8');
+    return { exists: true, text, mode: st.mode & 0o777 };
+  }
+  function targetPathFor(req) {
+    return req.target === 'profile' ? profilePath : path.join(envDir, req.file);
+  }
+  function targetLabel(req) {
+    return req.target === 'profile' ? '~/.profile' : `~/.config/environment.d/${req.file}`;
+  }
+
+  /* ---------- PATH facts ---------- */
+  async function pathFacts(entries) {
+    const out = [];
+    for (const entry of entries) {
+      if (!entry || !entry.startsWith('/')) { out.push(null); continue; }
+      const fact = { exists: false, isDir: false, searchable: false,
+                     writableByOthers: false, executableCount: null, truncated: false };
+      try {
+        const st = await fsp.stat(entry);
+        fact.exists = true;
+        fact.isDir = st.isDirectory();
+        fact.writableByOthers = (st.mode & 0o002) !== 0;
+        if (fact.isDir) {
+          try { await fsp.access(entry, fs.constants.X_OK | fs.constants.R_OK); fact.searchable = true; }
+          catch { fact.searchable = false; }
+          if (fact.searchable) {
+            const names = await fsp.readdir(entry);
+            const scan = names.slice(0, 4000);
+            fact.truncated = names.length > scan.length;
+            let count = 0;
+            for (let i = 0; i < scan.length; i += 256) {
+              const batch = scan.slice(i, i + 256);
+              const modes = await Promise.all(batch.map(async n => {
+                try { const s = await fsp.stat(path.join(entry, n)); return s.isFile() ? s.mode : 0; }
+                catch { return 0; }
+              }));
+              count += modes.filter(m => m & 0o111).length;
+            }
+            fact.executableCount = count;
+          }
+        }
+      } catch { /* missing entry: exists stays false */ }
+      out.push(fact);
+    }
+    return out;
+  }
+  async function analyzeCurrentPath() {
+    const value = getEnv().PATH || '';
+    if (pathCache.key === value && Date.now() - pathCache.at < 10000) return pathCache.value;
+    const facts = await pathFacts(core.splitPath(value));
+    const analysis = core.analyzePath(value, facts);
+    pathCache = { key: value, at: Date.now(), value: analysis };
+    return analysis;
+  }
+
+  /* ---------- Snapshot / reveal ---------- */
+  async function snapshot() {
+    const env = getEnv();
+    const vars = core.shapeVariables(env);
+    const pathAnalysis = await analyzeCurrentPath();
+    return {
+      generatedAt: new Date().toISOString(),
+      homeDir,
+      variables: vars,
+      variableCount: vars.length,
+      secretCount: vars.filter(v => v.secret).length,
+      emptyCount: vars.filter(v => v.empty).length,
+      pathValue: env.PATH || '',
+      path: pathAnalysis,
+    };
+  }
+  async function reveal(input) {
+    const nv = core.validateVarName(input && input.name);
+    if (!nv.ok) return nv;
+    const source = input && input.source;
+    if (source === 'process') {
+      const env = getEnv();
+      if (!Object.prototype.hasOwnProperty.call(env, nv.name)) {
+        return { ok: false, error: `${nv.name} is not set in the current process.` };
+      }
+      return { ok: true, name: nv.name, value: String(env[nv.name]) };
+    }
+    if (source === 'environment.d' || source === 'profile') {
+      const req = { target: source, file: input.file };
+      if (source === 'environment.d') {
+        const v = core.validateEditRequest({ target: source, action: 'remove', name: nv.name, file: input.file });
+        if (!v.ok) return v;
+        req.file = v.file;
+      }
+      let file;
+      try { file = await readTarget(targetPathFor(req)); }
+      catch (e) { return { ok: false, error: e.message }; }
+      if (!file.exists) return { ok: false, error: 'That file does not exist.' };
+      const entries = source === 'profile'
+        ? (core.locateProfileBlock(file.text).block || { entries: [] }).entries
+        : core.parseEnvConf(file.text).entries;
+      const hit = entries.filter(e => e.name === nv.name).pop();
+      if (!hit) return { ok: false, error: `${nv.name} was not found there.` };
+      return { ok: true, name: nv.name, value: hit.value };
+    }
+    return { ok: false, error: 'Unknown reveal source.' };
+  }
+
+  /* ---------- Editor listing ---------- */
+  function shapeEntries(entries) {
+    return entries.map(e => ({
+      name: e.name, secret: core.isSecret(e.name, e.value),
+      value: core.redactValue(e.name, e.value),
+    }));
+  }
+  async function listEditorRaw() {
+    const files = [];
+    await assertSafeDir(envDir);
+    let names = [];
+    try { names = await fsp.readdir(envDir); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const confs = names.filter(n => n.endsWith('.conf') && !BACKUP_RE.test(n)).sort().slice(0, 100);
+    for (const name of confs) {
+      try {
+        const f = await readTarget(path.join(envDir, name));
+        files.push({ target: 'environment.d', file: name, exists: f.exists,
+                     entries: core.parseEnvConf(f.text).entries, error: null });
+      } catch (e) {
+        files.push({ target: 'environment.d', file: name, exists: true, entries: [], error: e.message });
+      }
+    }
+    if (!confs.includes('50-envforge.conf')) {
+      files.push({ target: 'environment.d', file: '50-envforge.conf', exists: false, entries: [], error: null });
+    }
+    let profile;
+    try {
+      const f = await readTarget(profilePath);
+      const loc = core.locateProfileBlock(f.text);
+      profile = { target: 'profile', file: '.profile', exists: f.exists,
+                  entries: loc.ok && loc.block ? loc.block.entries : [],
+                  error: loc.ok ? null : loc.error };
+    } catch (e) {
+      profile = { target: 'profile', file: '.profile', exists: true, entries: [], error: e.message };
+    }
+    return { files, profile };
+  }
+  async function listEditor() {
+    const raw = await listEditorRaw();
+    const shape = f => ({ ...f, entries: shapeEntries(f.entries) });
+    return { files: raw.files.map(shape), profile: shape(raw.profile),
+             backups: await listBackups() };
+  }
+
+  /* ---------- Backups ---------- */
+  async function scanBackups(dir, target) {
+    let names = [];
+    try { await assertSafeDir(dir); names = await fsp.readdir(dir); }
+    catch { return []; }
+    const out = [];
+    for (const name of names) {
+      const m = name.match(BACKUP_RE);
+      if (!m) continue;
+      if (target === 'profile' && m[1] !== '.profile') continue;
+      if (target === 'environment.d' && !m[1].endsWith('.conf')) continue;
+      try {
+        const st = await fsp.lstat(path.join(dir, name));
+        if (!st.isFile() || st.isSymbolicLink()) continue;
+        out.push({ target, file: m[1], backup: name, size: st.size,
+                   modifiedAt: st.mtime.toISOString() });
+      } catch { /* skip unreadable */ }
+    }
+    return out;
+  }
+  async function listBackups() {
+    const all = [...await scanBackups(envDir, 'environment.d'),
+                 ...await scanBackups(homeDir, 'profile')];
+    return all.sort((a, b) => b.backup.localeCompare(a.backup)).slice(0, 200);
+  }
+
+  /* ---------- Two-phase edit / restore plans ---------- */
+  function prunePlans() {
+    const now = Date.now();
+    for (const [token, plan] of plans) if (plan.expiresAt < now) plans.delete(token);
+  }
+  function storePlan(plan) {
+    prunePlans();
+    const token = crypto.randomBytes(24).toString('hex');
+    plan.expiresAt = Date.now() + PLAN_TTL_MS;
+    plans.set(token, plan);
+    return token;
+  }
+  async function planEdit(input) {
+    const req = core.validateEditRequest(input);
+    if (!req.ok) return req;
+    const filePath = targetPathFor(req);
+    let current;
+    try { current = await readTarget(filePath); }
+    catch (e) { return { ok: false, error: e.message }; }
+    const applied = req.target === 'profile'
+      ? core.applyProfileEdit(current.text, req)
+      : core.applyEnvConfEdit(current.text, req);
+    if (!applied.ok) return applied;
+    const warnings = [];
+    if (req.risk === 'warn') warnings.push(`${req.name} can affect how programs are found or run. Check the value carefully.`);
+    if (req.secret) warnings.push('This looks like a secret. It is redacted in previews and reports, and the file will be written with owner-only permissions.');
+    if (applied.duplicatesRemoved) warnings.push(`${applied.duplicatesRemoved} duplicate assignment(s) of ${req.name} will be removed so the new value is the effective one.`);
+    if (!current.exists) warnings.push('This file does not exist yet and will be created.');
+    warnings.push(req.target === 'profile'
+      ? 'Takes effect in new login shells. Already-running programs keep their current environment.'
+      : 'Takes effect at next login (systemd user session). Already-running programs keep their current environment.');
+    const plan = { kind: 'edit', req, filePath, label: targetLabel(req),
+                   originalHash: hash(current.text), existed: current.exists,
+                   mode: current.mode, newText: applied.text };
+    const token = storePlan(plan);
+    return { ok: true, token, kind: 'edit', label: plan.label, action: req.action,
+             name: req.name, secret: req.secret, before: applied.before,
+             after: applied.after, warnings, createsFile: !current.exists,
+             expiresAt: plan.expiresAt };
+  }
+  async function planRestore(input) {
+    const target = input && input.target;
+    const backup = input && input.backup;
+    if (!['environment.d', 'profile'].includes(target) || typeof backup !== 'string') {
+      return { ok: false, error: 'Invalid restore request.' };
+    }
+    const m = backup.match(BACKUP_RE);
+    if (!m || backup.includes('/') || backup.includes('..')) {
+      return { ok: false, error: 'Invalid backup name.' };
+    }
+    const file = m[1];
+    if (target === 'profile' && file !== '.profile') return { ok: false, error: 'Backup does not belong to ~/.profile.' };
+    if (target === 'environment.d' && !/^[A-Za-z0-9][A-Za-z0-9_.-]*\.conf$/.test(file)) {
+      return { ok: false, error: 'Backup does not belong to an environment.d file.' };
+    }
+    const dir = target === 'profile' ? homeDir : envDir;
+    const filePath = path.join(dir, file);
+    const backupPath = path.join(dir, backup);
+    let backupFile, current;
+    try {
+      backupFile = await readTarget(backupPath);
+      current = await readTarget(filePath);
+    } catch (e) { return { ok: false, error: e.message }; }
+    if (!backupFile.exists) return { ok: false, error: 'That backup no longer exists.' };
+    if (target === 'profile') {
+      const loc = core.locateProfileBlock(backupFile.text);
+      if (!loc.ok) return { ok: false, error: 'That backup has malformed EnvForge markers and will not be restored.' };
+    }
+    const namesOf = text => target === 'profile'
+      ? ((core.locateProfileBlock(text).block || { entries: [] }).entries.map(e => e.name))
+      : core.parseEnvConf(text).entries.map(e => e.name);
+    const plan = { kind: 'restore', req: { target, file }, filePath,
+                   label: target === 'profile' ? '~/.profile' : `~/.config/environment.d/${file}`,
+                   originalHash: hash(current.text), existed: current.exists,
+                   mode: current.mode, newText: backupFile.text,
+                   secret: namesOf(backupFile.text).some(n => core.isSecretName(n)) };
+    const token = storePlan(plan);
+    return { ok: true, token, kind: 'restore', label: plan.label, action: 'restore',
+             name: backup, secret: plan.secret,
+             before: [`Current variables: ${namesOf(current.text).join(', ') || '(none)'}`],
+             after: [`Backup variables: ${namesOf(backupFile.text).join(', ') || '(none)'}`],
+             warnings: ['The current file is backed up first, so this restore can itself be undone.',
+                        'Secret values are never shown in this preview.'],
+             createsFile: !current.exists, expiresAt: plan.expiresAt };
+  }
+  async function writeAtomic(filePath, text, mode) {
+    const dir = path.dirname(filePath);
+    await fsp.mkdir(dir, { recursive: true });
+    await assertSafeDir(dir);
+    const tmp = path.join(dir, `.envforge-tmp-${crypto.randomBytes(8).toString('hex')}`);
+    const fh = await fsp.open(tmp, 'wx', mode);
+    try {
+      await fh.writeFile(text, 'utf8');
+      await fh.sync();
+    } finally { await fh.close(); }
+    try { await fsp.rename(tmp, filePath); }
+    catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
+    const dh = await fsp.open(dir, 'r');
+    try { await dh.sync(); } finally { await dh.close(); }
+  }
+  async function confirmPlan(input) {
+    const token = input && input.token;
+    if (typeof token !== 'string' || !/^[0-9a-f]{48}$/.test(token)) {
+      return { ok: false, error: 'Invalid plan token.' };
+    }
+    prunePlans();
+    const plan = plans.get(token);
+    if (!plan) return { ok: false, error: 'This preview has expired or was cancelled. Preview the change again.' };
+    plans.delete(token); // one-time use, whatever happens next
+    let current;
+    try { current = await readTarget(plan.filePath); }
+    catch (e) { return { ok: false, error: e.message }; }
+    if (hash(current.text) !== plan.originalHash || current.exists !== plan.existed) {
+      return { ok: false, error: 'The file changed since the preview. Nothing was written; preview the change again.' };
+    }
+    let backupName = null;
+    if (current.exists) {
+      backupName = `${path.basename(plan.filePath)}.envforge-backup-${stamp()}`;
+      const backupPath = path.join(path.dirname(plan.filePath), backupName);
+      const fh = await fsp.open(backupPath, 'wx', 0o600);
+      try { await fh.writeFile(current.text, 'utf8'); await fh.sync(); }
+      finally { await fh.close(); }
+    }
+    const secretInvolved = plan.kind === 'edit' ? plan.req.secret : plan.secret;
+    const mode = secretInvolved || !current.exists ? 0o600 : (current.mode || 0o644);
+    await writeAtomic(plan.filePath, plan.newText, mode);
+    return { ok: true, label: plan.label, backup: backupName,
+             action: plan.kind === 'edit' ? plan.req.action : 'restore',
+             name: plan.kind === 'edit' ? plan.req.name : path.basename(plan.filePath) };
+  }
+  function cancelPlan(input) {
+    const token = input && input.token;
+    const had = typeof token === 'string' && plans.delete(token);
+    return { ok: true, cancelled: had };
+  }
+
+  /* ---------- systemd user environment (execFile, fixed args) ---------- */
+  function systemdEnvironment() {
+    return new Promise(resolve => {
+      let child;
+      try {
+        child = execFile('systemctl', ['--user', 'show-environment'],
+          { timeout: 3000, maxBuffer: 1024 * 1024, shell: false },
+          (err, stdout) => {
+            children.delete(child);
+            if (err) {
+              resolve({ ok: false, available: false,
+                error: 'The systemd user environment is not available here (no user session, or systemctl is missing).' });
+              return;
+            }
+            const env = {};
+            for (const line of String(stdout).split('\n')) {
+              const i = line.indexOf('=');
+              if (i > 0) env[line.slice(0, i)] = line.slice(i + 1);
+            }
+            const proc = getEnv();
+            const names = new Set([...Object.keys(env), ...Object.keys(proc)]);
+            const onlySystemd = [], onlyProcess = [], differing = [];
+            for (const n of [...names].sort()) {
+              if (!(n in proc)) onlySystemd.push(n);
+              else if (!(n in env)) onlyProcess.push(n);
+              else if (String(proc[n]) !== env[n]) differing.push(n);
+            }
+            resolve({ ok: true, available: true,
+              variables: core.shapeVariables(env),
+              onlySystemd, onlyProcess, differing });
+          });
+        children.add(child);
+      } catch {
+        resolve({ ok: false, available: false, error: 'systemctl could not be started.' });
+      }
+    });
+  }
+  function killAllChildren() {
+    for (const child of children) { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
+    children.clear();
+    plans.clear();
+  }
+
+  async function buildExport() {
+    const raw = await listEditorRaw();
+    return core.buildReport({
+      env: getEnv(), generatedAt: new Date().toISOString(),
+      pathAnalysis: await analyzeCurrentPath(),
+      editorFiles: [...raw.files, raw.profile],
+    });
+  }
+
+  return { snapshot, reveal, listEditor, listBackups, planEdit, planRestore,
+           confirmPlan, cancelPlan, systemdEnvironment, killAllChildren,
+           buildExport, analyzeCurrentPath,
+           _paths: { homeDir, envDir, profilePath } };
+}
+
+module.exports = { createEngine, ...createEngine() };

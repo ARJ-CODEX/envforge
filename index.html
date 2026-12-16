@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EnvForge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <button id="hamburger" class="icon-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="drawer">☰</button>
+  <button id="backBtn" class="btn ghost small" aria-label="Go back to the previous view" disabled>← Back</button>
+  <img src="icon-192.png" alt="" class="logo">
+  <div class="titles"><h1>EnvForge</h1><p>Environment variables by A.R.J</p></div>
+  <div class="top-actions">
+    <button id="refreshBtn" class="btn ghost">Refresh</button>
+    <span id="liveDot" class="live" role="status" aria-label="Environment loaded"></span>
+  </div>
+</header>
+
+<nav id="drawer" class="drawer" aria-label="Main navigation" hidden>
+  <div class="drawer-head"><span>EnvForge</span>
+    <button id="drawerClose" class="icon-btn" aria-label="Close navigation menu">✕</button></div>
+  <button class="nav-item" data-view="overview">Overview</button>
+  <button class="nav-item" data-view="variables">Variables</button>
+  <button class="nav-item" data-view="path">PATH</button>
+  <button class="nav-item" data-view="editor">Editor</button>
+  <button class="nav-item" data-view="compare">Compare</button>
+  <button class="nav-item" data-view="backups">Backups</button>
+  <button class="nav-item" data-view="guide">Guide</button>
+  <button class="nav-item" data-view="settings">Settings</button>
+  <button class="nav-item" data-view="pro">Pro &amp; Sponsor</button>
+  <p class="drawer-foot">FORGE · A.R.J<br>Secrets redacted by default</p>
+</nav>
+<div id="scrim" class="scrim" hidden></div>
+
+<main id="main" tabindex="-1">
+  <section id="view-overview" class="view">
+    <div class="cards" id="statCards"></div>
+    <div class="panel">
+      <div class="panel-head"><h2>Environment health</h2>
+        <div class="row-gap">
+          <button class="btn ghost small" id="exportText">Export redacted report (text)</button>
+          <button class="btn ghost small" id="exportJson">Export redacted report (JSON)</button>
+        </div></div>
+      <div id="healthBody"><p class="muted">Loading…</p></div>
+      <p class="muted small">Reports are always redacted: secret values never leave EnvForge in an
+        export, even if you revealed one on screen.</p>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h2>PATH summary</h2><div id="pathSummary"><p class="muted">Loading…</p></div>
+        <button class="btn ghost small" data-goto="path">Analyze PATH</button></div>
+      <div class="panel"><h2>User environment files</h2><div id="filesSummary"><p class="muted">Loading…</p></div>
+        <button class="btn ghost small" data-goto="editor">Open editor</button></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>systemd user environment</h2>
+        <button class="btn ghost small" id="systemdBtn">Load</button></div>
+      <div id="systemdBody"><p class="muted">Compare this process environment with the systemd user
+        session environment. Nothing runs until you press Load.</p></div>
+    </div>
+    <p class="muted small" id="sysLine"></p>
+  </section>
+
+  <section id="view-variables" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>Current process variables</h2><span class="muted" id="varCount"></span></div>
+      <div class="row-gap wrap">
+        <input id="varSearch" type="search" placeholder="Search name or visible value" aria-label="Search variables">
+        <label class="sr" for="varFilter">Filter</label>
+        <select id="varFilter" aria-label="Variable filter">
+          <option value="all">All variables</option>
+          <option value="secret">Secrets only</option>
+          <option value="plain">Non-secrets only</option>
+          <option value="empty">Empty only</option>
+        </select>
+      </div>
+      <p class="muted small">Names that look like secrets (TOKEN, KEY, SECRET, PASSWORD, and similar)
+        are redacted. Reveal shows one value, only after you click Reveal for that variable, and it
+        hides again automatically. Secret values are never searched or exported.</p>
+      <div id="varList"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+
+  <section id="view-path" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>PATH analysis</h2><span class="muted" id="pathCount"></span></div>
+      <p class="muted small">Each entry is checked for existence, directory and search permission,
+        executable programs inside, duplicates, empty entries (current directory), relative entries,
+        and world-writable directories. Earlier entries win when a program name exists in several.</p>
+      <div id="pathList"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+
+  <section id="view-editor" class="view" hidden>
+    <div class="panel">
+      <h2>User environment editor</h2>
+      <p class="muted small">Edit <span class="addr">~/.config/environment.d/*.conf</span> (systemd user
+        session, next login) or the EnvForge managed block in <span class="addr">~/.profile</span>
+        (new login shells). Every change shows an exact preview first, needs your confirmation, and
+        writes a timestamped backup before replacing the file. EnvForge never runs shell commands
+        from these files, and refuses symlinked files.</p>
+      <div id="editorFiles"><p class="muted">Loading…</p></div>
+    </div>
+    <div class="panel">
+      <h2 id="editFormTitle">Add or edit a variable</h2>
+      <div class="form-grid">
+        <label>Target
+          <select id="editTarget" aria-label="Target file type">
+            <option value="environment.d">environment.d file</option>
+            <option value="profile">~/.profile managed block</option>
+          </select></label>
+        <label id="editFileWrap">File name
+          <input id="editFile" type="text" value="50-envforge.conf" aria-label="environment.d file name"
+            autocomplete="off" spellcheck="false"></label>
+        <label>Action
+          <select id="editAction" aria-label="Action">
+            <option value="add">Add</option>
+            <option value="edit">Edit existing</option>
+            <option value="remove">Remove</option>
+          </select></label>
+        <label>Variable name
+          <input id="editName" type="text" placeholder="MY_VARIABLE" aria-label="Variable name"
+            autocomplete="off" spellcheck="false"></label>
+        <label id="editValueWrap">Value
+          <input id="editValue" type="text" placeholder="Value (no newlines)" aria-label="Variable value"
+            autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="muted small" id="editHint">Names use letters, digits, and underscores. Values for
+        environment.d must not contain $ (systemd would expand it). Code-loading names such as
+        LD_PRELOAD are refused.</p>
+      <div class="row-gap wrap">
+        <button class="btn primary" id="planBtn">Preview change</button>
+        <span id="editMsg" role="status"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-compare" class="view" hidden>
+    <div class="panel">
+      <h2>Compare PATH entries</h2>
+      <p class="muted small">Paste two PATH values, or load the current PATH and the PATH saved in
+        your user environment files. Comparison is by entry, including order changes and duplicates.</p>
+      <div class="row-gap wrap">
+        <button class="btn ghost small" id="cmpLoadCurrent">Load current into A</button>
+        <button class="btn ghost small" id="cmpLoadSaved">Load saved into B</button>
+        <button class="btn primary" id="cmpBtn">Compare</button>
+      </div>
+      <label class="block-label">PATH A
+        <textarea id="cmpA" rows="3" aria-label="PATH A" spellcheck="false"></textarea></label>
+      <label class="block-label">PATH B
+        <textarea id="cmpB" rows="3" aria-label="PATH B" spellcheck="false"></textarea></label>
+      <div id="cmpResult" role="status"></div>
+    </div>
+  </section>
+
+  <section id="view-backups" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>EnvForge backups</h2>
+        <button class="btn ghost small" id="backupsRefresh">Refresh</button></div>
+      <p class="muted small">Before every confirmed edit or restore, EnvForge saves a timestamped
+        owner-only backup next to the original file. Restoring also previews first and backs up the
+        current file, so a restore can itself be undone.</p>
+      <div id="backupList"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+
+  <section id="view-guide" class="view" hidden>
+    <div class="panel"><h2>Guide</h2><div id="guideBody"></div></div>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <div class="panel"><h2>Settings</h2>
+      <label class="check block"><input type="checkbox" id="optMotion"> Reduce motion</label>
+      <label class="check block"><input type="checkbox" id="optAutoHide"> Auto-hide revealed secrets after 30 seconds</label>
+      <label class="check block"><input type="checkbox" id="optShowEmpty"> Show empty variables</label>
+      <p class="muted small">Settings are stored only on this device. EnvForge works fully offline:
+        it sends no data over the network.</p>
+      <button class="btn primary" id="saveSettings">Save settings</button>
+      <span id="settingsMsg" role="status"></span></div>
+  </section>
+
+  <section id="view-pro" class="view" hidden>
+    <div class="panel"><h2>Pro &amp; Sponsor</h2>
+      <p>EnvForge is fully usable in this release. A Pro tier and sponsorship path are planned
+        architecture only: there is no checkout, no wallet address, and nothing to pay here yet.</p>
+      <p class="muted">When A.R.J publishes official Pro or sponsor details, they will appear in an
+        update and in the project repository. Do not send payment to any address claiming to
+        represent EnvForge unless it is published there.</p>
+      <button class="btn ghost" id="githubBtn">Open A.R.J on GitHub</button></div>
+  </section>
+</main>
+
+<div id="modalWrap" class="modal-wrap" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h2 id="modalTitle">Confirm change</h2>
+    <div id="modalBody"></div>
+    <div class="row-gap wrap end">
+      <button class="btn ghost" id="modalCancel">Cancel</button>
+      <button class="btn primary" id="modalConfirm">Confirm and write</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="guide.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
