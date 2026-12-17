@@ -3,7 +3,7 @@
 window.ENVFORGE_GUIDE = [
   [
     "Install and start",
-    "AppImage: make the file executable (chmod +x EnvForge-1.0.0-linux-x86_64.AppImage), then run it. Debian package: sudo apt install ./EnvForge-1.0.0-linux-amd64.deb, then launch EnvForge from the applications menu. Verify downloads with sha256sum -c SHA256SUMS.txt before installing. Packages are unsigned; the checksums are the integrity check."
+    "AppImage: make the file executable (chmod +x EnvForge-1.0.1-linux-x86_64.AppImage), then run it. Debian package: sudo apt install ./EnvForge-1.0.1-linux-amd64.deb, then launch EnvForge from the applications menu. Verify downloads with sha256sum -c SHA256SUMS.txt before installing. Packages are unsigned; the checksums are the integrity check."
   ],
   [
     "Overview",
@@ -64,5 +64,9 @@ window.ENVFORGE_GUIDE = [
   [
     "License",
     "Proprietary A.R.J License. See the LICENSE file in the repository."
-  ]
+  ],
+  [
+    "Closing the app",
+    "Closing EnvForge always asks first: choose Stay to keep using the app, or Exit to close it. If something could be lost or interrupted — for example unsaved environment-variable name or value text, or a previewed change that has not been applied — the dialog says exactly what will happen before you decide. Stay is the safe default. Cleanup runs only after you confirm Exit, so no helper processes, timers, or half-finished operations are left behind. Moving between views inside the app stays immediate unless unsaved data or a running operation would be affected."
+  ],
 ];

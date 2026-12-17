@@ -356,7 +356,7 @@ function shapeVariables(env) {
 function buildReport(input) {
   const vars = shapeVariables(input.env || {});
   return {
-    app: 'EnvForge', version: '1.0.0', generatedAt: input.generatedAt,
+    app: 'EnvForge', version: '1.0.1', generatedAt: input.generatedAt,
     note: 'Secret values are always redacted in EnvForge reports.',
     variableCount: vars.length,
     secretCount: vars.filter(v => v.secret).length,
@@ -411,7 +411,21 @@ function validateSettings(input) {
   };
 }
 
-module.exports = {
+/* Resolve ".." lexically before deciding: a path that merely passes
+   through a normal folder on its way into /proc, /sys, or /dev is still
+   a system path. Callers additionally realpath the parent folder so a
+   symlinked folder cannot smuggle the write into a system tree. */
+function isForbiddenSystemPath(p) {
+  if (typeof p !== 'string' || !p.startsWith('/')) return true;
+  const parts = [];
+  for (const seg of p.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') parts.pop(); else parts.push(seg);
+  }
+  return ['proc', 'sys', 'dev'].includes(parts[0]);
+}
+
+module.exports = { isForbiddenSystemPath,
   MAX_NAME, MAX_VALUE, MAX_VARS, REDACTED, BLOCK_START, BLOCK_END,
   isSecretName, valueHasEmbeddedSecret, isSecret, redactValue,
   validateVarName, validateVarValue, validateEditRequest, nameRisk,

@@ -59,18 +59,26 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Reveal (explicit, per-variable, auto-hide) ---------- */
+const revealInFlight = new Set();
 async function toggleReveal(key, source, name, file, rerender) {
+  if (revealInFlight.has(key)) return; // double-click must not overwrite the entry/timer
   if (revealed.has(key)) {
     clearTimeout(revealed.get(key).timer);
     revealed.delete(key);
     rerender();
     return;
   }
-  const r = await api.reveal(source, name, file);
+  revealInFlight.add(key);
+  let r;
+  try { r = await api.reveal(source, name, file); }
+  finally { revealInFlight.delete(key); }
   if (!r || !r.ok) { toast(r && r.error ? r.error : 'Reveal failed.'); return; }
   const entry = { value: r.value, timer: null };
   if (settings.revealAutoHide) {
-    entry.timer = setTimeout(() => { revealed.delete(key); rerender(); }, 30000);
+    // Identity check: an older timer must never hide a newer reveal.
+    entry.timer = setTimeout(() => {
+      if (revealed.get(key) === entry) { revealed.delete(key); rerender(); }
+    }, 30000);
   }
   revealed.set(key, entry);
   rerender();
@@ -89,7 +97,8 @@ function renderOverview() {
   if (!snap) return;
   const p = snap.path;
   $('statCards').innerHTML =
-    card('Variables', snap.variableCount, 'in the current process') +
+    card('Variables', snap.variableCount,
+      snap.variablesTruncated ? `list truncated from ${snap.variableTotal}` : 'in the current process') +
     card('Secrets', snap.secretCount, 'redacted by default') +
     card('PATH entries', p.total, `${p.duplicates} duplicate${p.duplicates === 1 ? '' : 's'}, ${p.missing} missing`) +
     card('PATH issues', p.issueCount, p.issueCount ? 'see PATH view' : 'no problems found');
@@ -110,7 +119,9 @@ function renderOverview() {
     const rows = [...editor.files, editor.profile].map(f =>
       `<div class="list-row"><span class="grow addr">${esc(f.target === 'profile' ? '~/.profile (managed block)' : '~/.config/environment.d/' + f.file)}</span>` +
       `<span class="pill ${f.exists ? 'ok' : 'warn'}">${f.exists ? f.entries.length + ' variables' : 'not created yet'}</span></div>`);
-    $('filesSummary').innerHTML = rows.join('');
+    $('filesSummary').innerHTML = rows.join('') +
+      (editor.filesTruncated ? `<p class="muted small">File list truncated: showing first ${editor.files.length} of ${editor.filesTotal} environment.d files.</p>` : '') +
+      (editor.backupsTruncated ? `<p class="muted small">Backup list truncated: showing first ${(editor.backups || []).length} of ${editor.backupsTotal} backups.</p>` : '');
   }
   $('sysLine').textContent = `Home: ${snap.homeDir} · Loaded ${new Date(snap.generatedAt).toLocaleString('en-US')}`;
 }
@@ -415,3 +426,18 @@ $('guideBody').innerHTML = (window.ENVFORGE_GUIDE || []).map(([title, body]) =>
   await refresh();
   showView('overview', false);
 })();
+
+/* Back/close law (2026-12-17): report unsaved/running state to the
+   main process, which asks Stay/Exit before the window closes. */
+window.__arjCloseState = () => {
+  const details = [];
+  if ($('editName').value.trim() || $('editValue').value)
+    details.push('Unsaved environment-variable editor text will be lost. Nothing has been written.');
+  if (currentPlan || !$('modalWrap').hidden)
+    details.push('A previewed environment change has not been applied; exiting discards that preview and writes nothing.');
+  if ($('optMotion').checked !== !!settings.reducedMotion ||
+      $('optAutoHide').checked !== !!settings.revealAutoHide ||
+      $('optShowEmpty').checked !== !!settings.showEmpty)
+    details.push('Settings changes have not been saved.');
+  return { dirty: details.length > 0, running: false, detail: details.join(' ') };
+};

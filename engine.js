@@ -6,19 +6,19 @@
      confirm (re-checks the file is unchanged, writes a timestamped
      backup, then an atomic replace). Cancel discards the plan.
    - No shell anywhere. The only child process is a fixed-argument
-     `systemctl --user show-environment` via execFile, tracked and killed
+     `systemctl --user show-environment`, tracked, group-killed and killed
      on quit. Secret values are never logged. */
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { spawn } = require('child_process');
 const core = require('./core');
 
 const MAX_FILE = 1024 * 1024;
 const PLAN_TTL_MS = 5 * 60 * 1000;
-const BACKUP_RE = /^(.+)\.envforge-backup-(\d{8}-\d{6}-\d{3})$/;
+const BACKUP_RE = /^(.+)\.envforge-backup-(\d{8}-\d{6}-\d{3})(?:-[0-9a-f]{6})?$/;
 
 function hash(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
 function stamp(d = new Date()) {
@@ -30,6 +30,7 @@ function createEngine(opts = {}) {
   const homeDir = opts.homeDir || os.homedir();
   const getEnv = opts.getEnv || (() => process.env);
   const plans = new Map();
+  let mutating = false; // main-process single-active-job claim
   const children = new Set();
   let pathCache = { key: null, at: 0, value: null };
 
@@ -39,8 +40,10 @@ function createEngine(opts = {}) {
   /* Refuse if any existing component below home is a symlink. The home
      directory itself may legitimately be reached through a symlink. */
   async function assertSafeDir(dir) {
-    const rel = path.relative(homeDir, dir);
-    if (rel.startsWith('..')) throw new Error('Path escapes the home directory.');
+    const rel = path.relative(path.resolve(homeDir), path.resolve(dir));
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      throw new Error('Path escapes the home directory.');
+    }
     let cur = homeDir;
     for (const part of rel.split(path.sep).filter(Boolean)) {
       cur = path.join(cur, part);
@@ -121,12 +124,15 @@ function createEngine(opts = {}) {
   async function snapshot() {
     const env = getEnv();
     const vars = core.shapeVariables(env);
+    const variableTotal = Object.keys(env || {}).length;
     const pathAnalysis = await analyzeCurrentPath();
     return {
       generatedAt: new Date().toISOString(),
       homeDir,
       variables: vars,
       variableCount: vars.length,
+      variablesTruncated: variableTotal > vars.length,
+      variableTotal,
       secretCount: vars.filter(v => v.secret).length,
       emptyCount: vars.filter(v => v.empty).length,
       pathValue: env.PATH || '',
@@ -178,7 +184,8 @@ function createEngine(opts = {}) {
     let names = [];
     try { names = await fsp.readdir(envDir); }
     catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const confs = names.filter(n => n.endsWith('.conf') && !BACKUP_RE.test(n)).sort().slice(0, 100);
+    const allConfs = names.filter(n => n.endsWith('.conf') && !BACKUP_RE.test(n)).sort();
+    const confs = allConfs.slice(0, 100);
     for (const name of confs) {
       try {
         const f = await readTarget(path.join(envDir, name));
@@ -201,13 +208,17 @@ function createEngine(opts = {}) {
     } catch (e) {
       profile = { target: 'profile', file: '.profile', exists: true, entries: [], error: e.message };
     }
-    return { files, profile };
+    return { files, profile, filesTruncated: allConfs.length > 100,
+      filesTotal: allConfs.length };
   }
   async function listEditor() {
     const raw = await listEditorRaw();
     const shape = f => ({ ...f, entries: shapeEntries(f.entries) });
+    const backups = await listBackups();
     return { files: raw.files.map(shape), profile: shape(raw.profile),
-             backups: await listBackups() };
+             filesTruncated: raw.filesTruncated, filesTotal: raw.filesTotal,
+             backups: [...backups], backupsTruncated: backups.truncated === true,
+             backupsTotal: backups.total };
   }
 
   /* ---------- Backups ---------- */
@@ -233,7 +244,10 @@ function createEngine(opts = {}) {
   async function listBackups() {
     const all = [...await scanBackups(envDir, 'environment.d'),
                  ...await scanBackups(homeDir, 'profile')];
-    return all.sort((a, b) => b.backup.localeCompare(a.backup)).slice(0, 200);
+    const sorted = all.sort((a, b) => b.backup.localeCompare(a.backup));
+    const list = sorted.slice(0, 200);
+    list.truncated = sorted.length > 200; list.total = sorted.length;
+    return list;
   }
 
   /* ---------- Two-phase edit / restore plans ---------- */
@@ -323,6 +337,9 @@ function createEngine(opts = {}) {
   }
   async function writeAtomic(filePath, text, mode) {
     const dir = path.dirname(filePath);
+    // Check before mkdir: mkdir through a symlinked component would
+    // create folders outside the home directory before any refusal.
+    await assertSafeDir(dir);
     await fsp.mkdir(dir, { recursive: true });
     await assertSafeDir(dir);
     const tmp = path.join(dir, `.envforge-tmp-${crypto.randomBytes(8).toString('hex')}`);
@@ -331,12 +348,24 @@ function createEngine(opts = {}) {
       await fh.writeFile(text, 'utf8');
       await fh.sync();
     } finally { await fh.close(); }
-    try { await fsp.rename(tmp, filePath); }
-    catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
+    try {
+      await assertSafeDir(dir); // re-check immediately before the rename
+      await fsp.rename(tmp, filePath);
+    } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
     const dh = await fsp.open(dir, 'r');
     try { await dh.sync(); } finally { await dh.close(); }
   }
   async function confirmPlan(input) {
+    // Claim synchronously before consuming the token: busy refusal keeps
+    // the preview usable; concurrent confirms cannot both pass the
+    // unchanged-file hash check and overwrite each other.
+    if (mutating) return { ok: false, busy: true,
+      error: 'Another environment change is in progress. Wait for it to finish, then confirm again (your preview is kept).' };
+    mutating = true;
+    try { return await confirmPlanInner(input); }
+    finally { mutating = false; }
+  }
+  async function confirmPlanInner(input) {
     const token = input && input.token;
     if (typeof token !== 'string' || !/^[0-9a-f]{48}$/.test(token)) {
       return { ok: false, error: 'Invalid plan token.' };
@@ -353,7 +382,12 @@ function createEngine(opts = {}) {
     }
     let backupName = null;
     if (current.exists) {
-      backupName = `${path.basename(plan.filePath)}.envforge-backup-${stamp()}`;
+      // Re-check the folder immediately before writing the backup, and
+      // make the name collision-proof so a same-millisecond backup can
+      // never fail (or overwrite) and lose this one-time plan.
+      try { await assertSafeDir(path.dirname(plan.filePath)); }
+      catch (e) { return { ok: false, error: e.message }; }
+      backupName = `${path.basename(plan.filePath)}.envforge-backup-${stamp()}-${crypto.randomBytes(3).toString('hex')}`;
       const backupPath = path.join(path.dirname(plan.filePath), backupName);
       const fh = await fsp.open(backupPath, 'wx', 0o600);
       try { await fh.writeFile(current.text, 'utf8'); await fh.sync(); }
@@ -361,7 +395,24 @@ function createEngine(opts = {}) {
     }
     const secretInvolved = plan.kind === 'edit' ? plan.req.secret : plan.secret;
     const mode = secretInvolved || !current.exists ? 0o600 : (current.mode || 0o644);
-    await writeAtomic(plan.filePath, plan.newText, mode);
+    try { await writeAtomic(plan.filePath, plan.newText, mode); }
+    catch (e) {
+      return { ok: false, backup: backupName,
+        error: `The change could not be written (${e.code || e.message}).` +
+          (backupName ? ` A backup of the previous file was kept as ${backupName}.` : '') };
+    }
+    // Read back the whole file and verify every byte, not a sample:
+    // a successful rename is not proof the intended content landed.
+    let verified = false;
+    try {
+      const back = await readTarget(plan.filePath);
+      verified = back.exists && hash(back.text) === hash(plan.newText);
+    } catch { verified = false; }
+    if (!verified) {
+      return { ok: false, backup: backupName,
+        error: 'Read-back verification failed: the file on disk does not match the confirmed change.' +
+          (backupName ? ` A backup of the previous file was kept as ${backupName}.` : '') };
+    }
     return { ok: true, label: plan.label, backup: backupName,
              action: plan.kind === 'edit' ? plan.req.action : 'restore',
              name: plan.kind === 'edit' ? plan.req.name : path.basename(plan.filePath) };
@@ -372,19 +423,59 @@ function createEngine(opts = {}) {
     return { ok: true, cancelled: had };
   }
 
-  /* ---------- systemd user environment (execFile, fixed args) ---------- */
-  function systemdEnvironment() {
+  /* Bounded runner: own process group, settles on exit (short grace
+     for pipe flush) OR close, so a grandchild holding the pipes can
+     neither hang the promise nor survive as an orphan. Timeout
+     escalates SIGTERM -> SIGKILL to the whole group and hard-settles. */
+  function killGroup(child, signal) {
+    if (!child || child.pid == null) return;
+    try { process.kill(-child.pid, signal); return; } catch {}
+    try { child.kill(signal); } catch {}
+  }
+  function runBounded(cmd, args, timeoutMs = 3000) {
     return new Promise(resolve => {
-      let child;
+      let out = '', done = false, child = null, timedOut = false, exitCode = null;
+      let graceTimer = null, killTimer = null, hardTimer = null;
       try {
-        child = execFile('systemctl', ['--user', 'show-environment'],
-          { timeout: 3000, maxBuffer: 1024 * 1024, shell: false },
-          (err, stdout) => {
-            children.delete(child);
+        child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, detached: true });
+      } catch (e) { return resolve({ code: -1, out, err: String(e && e.message || e), timedOut }); }
+      children.add(child);
+      const timer = setTimeout(() => {
+        timedOut = true;
+        killGroup(child, 'SIGTERM');
+        killTimer = setTimeout(() => killGroup(child, 'SIGKILL'), 800);
+        hardTimer = setTimeout(() => finish(exitCode == null ? -1 : exitCode), 2000);
+      }, timeoutMs);
+      child.stdout.on('data', d => { if (out.length < 1024 * 1024) out += d; });
+      child.stderr.on('data', () => {});
+      child.on('error', e => finish(-1, String(e && e.message || e)));
+      child.on('exit', code => {
+        exitCode = code == null ? -1 : code;
+        graceTimer = setTimeout(() => finish(exitCode), 200);
+      });
+      child.on('close', code => finish(code == null ? (exitCode == null ? -1 : exitCode) : code));
+      function finish(code, e) {
+        if (done) return; done = true;
+        clearTimeout(timer); clearTimeout(graceTimer);
+        clearTimeout(killTimer); clearTimeout(hardTimer);
+        children.delete(child);
+        killGroup(child, 'SIGKILL');
+        try { child.stdout.destroy(); } catch {}
+        try { child.stderr.destroy(); } catch {}
+        resolve({ code, out, err: e || '', timedOut });
+      }
+    });
+  }
+
+  /* ---------- systemd user environment (fixed args, no shell) ---------- */
+  function systemdEnvironment() {
+    return runBounded('systemctl', ['--user', 'show-environment'], 3000)
+      .then(r => {
+            const err = r.code !== 0 ? new Error('systemctl failed') : null;
+            const stdout = r.out;
             if (err) {
-              resolve({ ok: false, available: false,
-                error: 'The systemd user environment is not available here (no user session, or systemctl is missing).' });
-              return;
+              return { ok: false, available: false,
+                error: 'The systemd user environment is not available here (no user session, or systemctl is missing).' };
             }
             const env = {};
             for (const line of String(stdout).split('\n')) {
@@ -399,18 +490,13 @@ function createEngine(opts = {}) {
               else if (!(n in env)) onlyProcess.push(n);
               else if (String(proc[n]) !== env[n]) differing.push(n);
             }
-            resolve({ ok: true, available: true,
+            return { ok: true, available: true,
               variables: core.shapeVariables(env),
-              onlySystemd, onlyProcess, differing });
-          });
-        children.add(child);
-      } catch {
-        resolve({ ok: false, available: false, error: 'systemctl could not be started.' });
-      }
-    });
+              onlySystemd, onlyProcess, differing };
+      });
   }
   function killAllChildren() {
-    for (const child of children) { try { child.kill('SIGTERM'); } catch { /* already gone */ } }
+    for (const child of children) killGroup(child, 'SIGKILL');
     children.clear();
     plans.clear();
   }
@@ -427,6 +513,7 @@ function createEngine(opts = {}) {
   return { snapshot, reveal, listEditor, listBackups, planEdit, planRestore,
            confirmPlan, cancelPlan, systemdEnvironment, killAllChildren,
            buildExport, analyzeCurrentPath,
+           _runBounded: runBounded, _activeChildCount: () => children.size,
            _paths: { homeDir, envDir, profilePath } };
 }
 
