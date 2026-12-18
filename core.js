@@ -356,7 +356,7 @@ function shapeVariables(env) {
 function buildReport(input) {
   const vars = shapeVariables(input.env || {});
   return {
-    app: 'EnvForge', version: '1.0.1', generatedAt: input.generatedAt,
+    app: 'EnvForge', version: '1.0.2', generatedAt: input.generatedAt,
     note: 'Secret values are always redacted in EnvForge reports.',
     variableCount: vars.length,
     secretCount: vars.filter(v => v.secret).length,

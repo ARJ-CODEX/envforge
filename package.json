@@ -1,6 +1,6 @@
 {
   "name": "envforge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "EnvForge by A.R.J: environment variable viewer with secret redaction, PATH analysis, and a safe editor for environment.d and .profile user environment files.",
   "main": "main.js",
   "author": "A.R.J",

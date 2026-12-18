@@ -36,8 +36,8 @@ and never executes shell commands.
 
 ## Install
 
-- AppImage: `chmod +x EnvForge-1.0.1-linux-x86_64.AppImage`, then run it.
-- Debian package: `sudo apt install ./EnvForge-1.0.1-linux-amd64.deb`.
+- AppImage: `chmod +x EnvForge-1.0.2-linux-x86_64.AppImage`, then run it.
+- Debian package: `sudo apt install ./EnvForge-1.0.2-linux-amd64.deb`.
 
 Verify downloads first with `sha256sum -c SHA256SUMS.txt`. Packages are
 unsigned; the checksums are the integrity check. See `GUIDE.md` for the full
@@ -58,9 +58,9 @@ Proprietary A.R.J License. See `LICENSE`. Copyright (c) A.R.J.
 
 ## Download
 
-EnvForge 1.0.1 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+EnvForge 1.0.2 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
 A.R.J at https://github.com/ARJ-CODEX/envforge/releases — download the
-`EnvForge-1.0.1-linux-x86_64.AppImage` or `EnvForge-1.0.1-linux-amd64.deb` asset
+`EnvForge-1.0.2-linux-x86_64.AppImage` or `EnvForge-1.0.2-linux-amd64.deb` asset
 and verify it against the release `SHA256SUMS` file before running.
 
 ## Closing the app
