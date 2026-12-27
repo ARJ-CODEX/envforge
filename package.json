@@ -1,7 +1,7 @@
 {
   "name": "envforge",
-  "version": "1.0.2",
-  "description": "EnvForge by A.R.J: environment variable viewer with secret redaction, PATH analysis, and a safe editor for environment.d and .profile user environment files.",
+  "version": "1.0.3",
+  "description": "EnvForge \u2014 A.R.J: environment variable viewer with secret redaction, PATH analysis and cleanup, bulk import, cross-file audit, and a safe editor for environment.d and .profile user environment files.",
   "main": "main.js",
   "author": "A.R.J",
   "homepage": "https://github.com/ARJ-CODEX",
@@ -22,24 +22,51 @@
     "appId": "com.arj.envforge",
     "productName": "EnvForge",
     "asar": true,
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "core.js", "engine.js", "index.html", "style.css", "app.js", "guide.js", "icon-192.png", "icon-512.png", "LICENSE", "GUIDE.md"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "core.js",
+      "engine.js",
+      "index.html",
+      "style.css",
+      "app.js",
+      "guide.js",
+      "icon-192.png",
+      "icon-512.png",
+      "LICENSE",
+      "GUIDE.md",
+      "arj-home.webp",
+      "arj-donate.webp"
+    ],
     "linux": {
       "target": [
-        { "target": "AppImage", "arch": ["x64"] },
-        { "target": "deb", "arch": ["x64"] }
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "category": "Utility",
       "icon": "icon-512.png",
       "artifactName": "EnvForge-${version}-linux-${arch}.${ext}",
       "maintainer": "A.R.J <ARJ-CODEX@users.noreply.github.com>",
-      "synopsis": "Environment variable viewer and safe user-environment editor by A.R.J.",
-      "description": "EnvForge by A.R.J: current process environment with secret redaction and per-variable reveal, PATH analysis with duplicate and missing-entry checks, safe editing of ~/.config/environment.d/*.conf and the ~/.profile managed block with preview, confirmation, and backups, PATH comparison, backup restore, and always-redacted report export. https://github.com/ARJ-CODEX",
+      "synopsis": "Environment variable viewer and safe user-environment editor \u2014 A.R.J.",
+      "description": "EnvForge \u2014 A.R.J: current process environment with secret redaction and per-variable reveal, PATH analysis with duplicate and missing-entry checks and a cleaned-PATH proposal, safe editing and bulk import for ~/.config/environment.d/*.conf and the ~/.profile managed block with preview, confirmation, and backups, cross-file audit, PATH comparison, backup restore, and always-redacted report export. https://github.com/ARJ-CODEX",
       "syncDesktopName": true,
       "desktop": {
         "entry": {
           "Name": "EnvForge",
-          "Comment": "Environment variables and PATH by A.R.J",
+          "Comment": "Environment variables and PATH \u2014 A.R.J",
           "Categories": "Utility;System;",
           "Keywords": "environment;variables;path;env;profile;ubuntu;",
           "StartupWMClass": "EnvForge"
@@ -47,7 +74,18 @@
       }
     },
     "deb": {
-      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libdrm2", "libgbm1", "libasound2"]
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libdrm2",
+        "libgbm1",
+        "libasound2"
+      ]
     }
   }
 }

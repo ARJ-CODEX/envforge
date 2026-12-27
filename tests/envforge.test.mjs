@@ -1,4 +1,4 @@
-// EnvForge unit tests by A.R.J. Pure core logic: redaction, validation,
+// EnvForge unit tests — A.R.J. Pure core logic: redaction, validation,
 // parsing/rendering, PATH analysis, comparison, and redacted reports.
 // Fake secret values only; never real credentials.
 import test from 'node:test';

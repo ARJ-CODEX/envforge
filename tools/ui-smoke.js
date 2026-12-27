@@ -1,5 +1,5 @@
 'use strict';
-/* EnvForge UI smoke by A.R.J: renders every view at desktop/tablet/phone
+/* EnvForge UI smoke — A.R.J: renders every view at desktop/tablet/phone
    sizes with hostile seeded data, checks horizontal overflow (including
    at large font size), hamburger/Back/Close navigation, redaction and
    reveal, PATH duplicates, editor preview/confirm/cancel, compare,
@@ -165,6 +165,47 @@ app.whenReady().then(async () => { try {
   await sleep(200);
   check('Back returns to previous view',
     await js(`!document.querySelector('#view-settings').hidden`));
+
+  /* Final batch: audit, import preview, PATH cleanup, A.R.J footer. */
+  await js(`document.querySelector('[data-view="editor"]').click()`);
+  await sleep(150);
+  check('cross-file audit renders',
+    await js(`document.querySelector('#auditBody').innerText.includes('secret-looking')`));
+  await js(`document.querySelector('#importText').value='IMPORTED_ONE=1\\nIMPORTED_TWO=2';
+            document.querySelector('#importBtn').click()`);
+  await sleep(250);
+  check('import preview modal shows both variables',
+    await js(`!document.querySelector('#modalWrap').hidden &&
+              document.querySelector('#modalBody').innerText.includes('IMPORTED_ONE=1') &&
+              document.querySelector('#modalBody').innerText.includes('IMPORTED_TWO=2')`));
+  await js(`document.querySelector('#modalCancel').click()`);
+  await sleep(150);
+  await js(`document.querySelector('#editName').value='';
+            document.querySelector('#editValue').value='';
+            document.querySelector('[data-view="path"]').click()`);
+  await sleep(150);
+  await js(`document.querySelector('#cleanPathBtn').click()`);
+  await sleep(200);
+  check('cleaned PATH proposal fills editor without duplicates or empty entries',
+    await js(`!document.querySelector('#view-editor').hidden &&
+              document.querySelector('#editName').value==='PATH' &&
+              document.querySelector('#editValue').value==='/usr/local/bin:/usr/bin:/missing-envforge:relative/bin' &&
+              document.querySelector('#editMsg').innerText.includes('Nothing is written yet')`));
+  check('A.R.J footer bar attached at bottom, two link sets, no overlap with drawer',
+    await js(`(() => {
+      const footer = document.querySelector('.arj-footer');
+      const fr = footer.getBoundingClientRect();
+      const sets = document.querySelectorAll('.arj-links').length;
+      document.querySelector('#hamburger').click();
+      const dr = document.querySelector('#drawer').getBoundingClientRect();
+      const ok = sets === 2 && Math.abs(fr.bottom - window.innerHeight) <= 1 &&
+        dr.bottom <= fr.top + 1 &&
+        footer.innerText.includes('© A.R.J');
+      document.querySelector('#drawerClose').click();
+      return ok;
+    })()`));
+  check('footer icons load',
+    await js(`[...document.querySelectorAll('.arj-footer img')].every(i => i.complete && i.naturalWidth > 0)`));
 
   /* Animation frame budget: 60 rAF frames should average under 50 ms. */
   const frameMs = await js(`new Promise(resolve => {

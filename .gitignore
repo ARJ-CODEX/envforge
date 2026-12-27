@@ -1,4 +1,9 @@
 node_modules/
 dist/
-.tmp-build/
+release/
 rust/target/
+bin/
+.tmp/
+.tmp-build/
+*.AppImage
+*.deb

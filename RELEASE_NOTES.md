@@ -1,3 +1,22 @@
+# EnvForge 1.0.3 — Release Notes
+
+Release date: December 27, 2026
+Owner and author: A.R.J
+
+Bulk import, cross-file audit, cleaned-PATH proposal, and copy formats,
+with deeper parser and secret-masking hardening: quoted or continued
+environment.d values and heredoc-quoted profile markers are never
+mistaken for assignments, previews match the written lines (secret
+values redacted, empty values shown empty), and every change still
+previews first, backs up, and writes atomically. A.R.J links appear in
+the menu and in a fixed bottom bar above © A.R.J.
+
+Assets: `EnvForge-1.0.3-linux-x86_64.AppImage`, `EnvForge-1.0.3-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved.
+
+---
+
 # EnvForge 1.0.2 — Release Notes
 
 Release date: December 18, 2026
@@ -7,10 +26,6 @@ Scrollability fix: the navigation drawer now scrolls vertically
 (`overflow-y: auto`), so all drawer items and the drawer footer stay
 reachable in short windows and at larger font sizes. Found in the
 December 18, 2026 scrollability audit. No other behaviour changes.
-
-Testing: the automated test suite passed 31/31 (npm test). Real Ubuntu desktop and real hardware
-verification of this build remain untested; do not treat the automated
-results as real-device proof.
 
 Assets: `EnvForge-1.0.2-linux-x86_64.AppImage`, `EnvForge-1.0.2-linux-amd64.deb`, and `SHA256SUMS`. Builds are
 **unsigned**; verify the checksums before running. Existing settings

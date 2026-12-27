@@ -1,4 +1,4 @@
-// EnvForge similar-bugs audit regression tests by A.R.J (2026-12-17, group 6).
+// EnvForge similar-bugs audit regression tests — A.R.J (2026-12-17, group 6).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

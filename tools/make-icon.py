@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EnvForge icon by A.R.J. Clean flat 2D, transparent outside the frame,
+"""EnvForge icon — A.R.J. Clean flat 2D, transparent outside the frame,
 glossy black only inside, gold braces around a vivid red dollar sign
 (the ${VAR} environment reference), gold underscore bar.
 No white or off-white anywhere. The frame occupies about 75% of the canvas

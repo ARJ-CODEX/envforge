@@ -2,7 +2,7 @@
 <html lang="en-US">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EnvForge</title>
 <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
   <button id="hamburger" class="icon-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="drawer">☰</button>
   <button id="backBtn" class="btn ghost small" aria-label="Go back to the previous view" disabled>← Back</button>
   <img src="icon-192.png" alt="" class="logo">
-  <div class="titles"><h1>EnvForge</h1><p>Environment variables by A.R.J</p></div>
+  <div class="titles"><h1>EnvForge</h1><p>Environment variables</p></div>
   <div class="top-actions">
     <button id="refreshBtn" class="btn ghost">Refresh</button>
     <span id="liveDot" class="live" role="status" aria-label="Environment loaded"></span>
@@ -31,7 +31,7 @@
   <button class="nav-item" data-view="guide">Guide</button>
   <button class="nav-item" data-view="settings">Settings</button>
   <button class="nav-item" data-view="pro">Pro &amp; Sponsor</button>
-  <p class="drawer-foot">FORGE · A.R.J<br>Secrets redacted by default</p>
+  <div class="drawer-foot"><p>FORGE<br>Secrets redacted by default</p><nav class="arj-links" aria-label="A.R.J links"><a href="https://github.com/ARJ-CODEX" target="_blank" rel="noopener noreferrer" aria-label="A.R.J on GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a><a href="https://arj-apps.pages.dev" target="_blank" rel="noopener noreferrer" aria-label="A.R.J apps" title="A.R.J apps"><img src="arj-home.webp" alt=""></a><a href="https://arj-donate.pages.dev" target="_blank" rel="noopener noreferrer" aria-label="Support A.R.J" title="Support A.R.J"><img src="arj-donate.webp" alt=""></a></nav><p class="arj-copy">© A.R.J</p></div>
 </nav>
 <div id="scrim" class="scrim" hidden></div>
 
@@ -89,6 +89,14 @@
       <p class="muted small">Each entry is checked for existence, directory and search permission,
         executable programs inside, duplicates, empty entries (current directory), relative entries,
         and world-writable directories. Earlier entries win when a program name exists in several.</p>
+      <div class="row-gap wrap">
+        <label class="check"><input type="checkbox" id="cleanDropRelative"> Also drop relative entries</label>
+        <label class="check"><input type="checkbox" id="cleanDropMissing"> Also drop missing directories</label>
+        <button class="btn ghost small" id="cleanPathBtn">Preview cleaned PATH in editor…</button>
+      </div>
+      <p class="muted small">Cleaning always drops empty and duplicate entries (first occurrence
+        wins). It only fills the editor form; nothing is written until you preview and confirm
+        there, with a backup.</p>
       <div id="pathList"><p class="muted">Loading…</p></div>
     </div>
   </section>
@@ -102,6 +110,35 @@
         writes a timestamped backup before replacing the file. EnvForge never runs shell commands
         from these files, and refuses symlinked files.</p>
       <div id="editorFiles"><p class="muted">Loading…</p></div>
+    </div>
+    <div class="panel">
+      <h2>Cross-file audit</h2>
+      <div id="auditBody"><p class="muted">Loading…</p></div>
+    </div>
+    <div class="panel">
+      <h2>Import variables</h2>
+      <p class="muted small">Paste KEY=VALUE lines (optional <span class="addr">export</span> prefix,
+        # comments, single or double quotes). Existing names are updated, new names are added, all
+        in one previewed change with one backup. Duplicates inside the paste, code-loading names,
+        and unparsable lines refuse the whole import. Maximum 200 variables. Secret-looking values
+        are redacted in the preview.</p>
+      <div class="form-grid">
+        <label>Import target
+          <select id="importTarget" aria-label="Import target file type">
+            <option value="environment.d">environment.d file</option>
+            <option value="profile">~/.profile managed block</option>
+          </select></label>
+        <label id="importFileWrap">File name
+          <input id="importFile" type="text" value="50-envforge.conf" aria-label="Import environment.d file name"
+            autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="block-label">Variables to import
+        <textarea id="importText" rows="6" aria-label="Variables to import" spellcheck="false"
+          placeholder="MY_VARIABLE=value"></textarea></label>
+      <div class="row-gap wrap">
+        <button class="btn primary" id="importBtn">Preview import</button>
+        <span id="importMsg" role="status"></span>
+      </div>
     </div>
     <div class="panel">
       <h2 id="editFormTitle">Add or edit a variable</h2>
@@ -191,6 +228,8 @@
       <button class="btn ghost" id="githubBtn">Open A.R.J on GitHub</button></div>
   </section>
 </main>
+
+<footer class="arj-footer"><nav class="arj-links" aria-label="A.R.J links"><a href="https://github.com/ARJ-CODEX" target="_blank" rel="noopener noreferrer" aria-label="A.R.J on GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a><a href="https://arj-apps.pages.dev" target="_blank" rel="noopener noreferrer" aria-label="A.R.J apps" title="A.R.J apps"><img src="arj-home.webp" alt=""></a><a href="https://arj-donate.pages.dev" target="_blank" rel="noopener noreferrer" aria-label="Support A.R.J" title="Support A.R.J"><img src="arj-donate.webp" alt=""></a></nav><p class="arj-copy">© A.R.J</p></footer>
 
 <div id="modalWrap" class="modal-wrap" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">

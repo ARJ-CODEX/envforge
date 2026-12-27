@@ -1,10 +1,10 @@
 # EnvForge Guide
 
-Owner: A.R.J. Version 1.0.2, Linux (Ubuntu).
+Owner: A.R.J. Version 1.0.3, Linux (Ubuntu).
 
 ## Install and start
 
-AppImage: make the file executable (chmod +x EnvForge-1.0.2-linux-x86_64.AppImage), then run it. Debian package: sudo apt install ./EnvForge-1.0.2-linux-amd64.deb, then launch EnvForge from the applications menu. Verify downloads with sha256sum -c SHA256SUMS.txt before installing. Packages are unsigned; the checksums are the integrity check.
+AppImage: make the file executable (chmod +x EnvForge-1.0.3-linux-x86_64.AppImage), then run it. Debian package: sudo apt install ./EnvForge-1.0.3-linux-amd64.deb, then launch EnvForge from the applications menu. Verify downloads with sha256sum -c SHA256SUMS before installing. Packages are unsigned; the checksums are the integrity check.
 
 ## Overview
 
@@ -12,7 +12,7 @@ Counts of variables, secrets, and PATH entries, environment health warnings (dup
 
 ## Variables and secret redaction
 
-Every variable in the current process, searchable by name or visible value, filterable to secrets, non-secrets, or empty values. Names that look like secrets (TOKEN, KEY, SECRET, PASSWORD, PASSPHRASE, AUTH, CREDENTIAL, SESSION, COOKIE, PRIVATE, and similar), and values with credentials embedded in a URL, are redacted by default. Reveal shows exactly one value, only after you click Reveal for that variable; it hides again after 30 seconds (configurable) and whenever you refresh. Secret values are never searched, copied, or exported.
+Every variable in the current process, searchable by name or visible value, filterable to secrets, non-secrets, or empty values. Names that look like secrets (TOKEN, KEY, SECRET, PASSWORD, PASS, PASSPHRASE, AUTH, AUTHORIZATION, CREDENTIAL, SESSION, COOKIE, PRIVATE, and similar), values with credentials embedded in a URL, and values that look like known access tokens are redacted by default. Reveal shows exactly one value, only after you click Reveal for that variable; it hides again after 30 seconds (configurable) and whenever you refresh. Secret values are never searched, copied, or exported.
 
 ## PATH analysis
 
@@ -20,11 +20,15 @@ PATH split into entries in precedence order. Each entry is checked for existence
 
 ## Editor: environment.d and .profile
 
-Add, edit, or remove variables in ~/.config/environment.d/*.conf (read by the systemd user session at login) or in the EnvForge managed block of ~/.profile (read by new login shells). Untouched lines and everything outside the managed block are preserved exactly. Every change shows an exact preview, requires confirmation, writes a timestamped owner-only backup first, and replaces the file atomically. If the file changed since the preview, nothing is written. Cancel discards the preview. Symlinked files or directories are refused.
+Add, edit, or remove variables in ~/.config/environment.d/*.conf (read by the systemd user session at login) or in the EnvForge managed block of ~/.profile (read by new login shells). Untouched lines and everything outside the managed block are preserved exactly. Every change shows an exact preview, requires confirmation, writes a timestamped owner-only backup first, and replaces the file atomically. If the file changed since the preview, nothing is written. Cancel discards the preview. Symlinked files or directories are refused. Assignments inside quoted or continued environment.d values, and block markers quoted inside a heredoc or multi-line string in ~/.profile, are never mistaken for real assignments; a file that ends inside a quote, heredoc, or continuation refuses new entries instead of guessing. Comment lines inside the managed block are preserved.
 
 ## Validation and injection safety
 
-Names must be letters, digits, and underscores, not starting with a digit. Values must not contain newlines or control characters. environment.d values must not contain $ or backticks because systemd would expand them; .profile values are single-quoted, so $, backticks, and command-substitution syntax are inert literal text. EnvForge never executes shell commands from these files. Code-loading names such as LD_PRELOAD, LD_AUDIT, NODE_OPTIONS, and BASH_ENV are refused; names that affect program lookup warn in the preview.
+Names must be letters, digits, and underscores, not starting with a digit. Values must not contain newlines or control characters. environment.d values must not contain $ or backticks because systemd would expand them; .profile values are single-quoted, so $, backticks, and command-substitution syntax are inert literal text. EnvForge never executes shell commands from these files. Code-loading names such as LD_PRELOAD, LD_LIBRARY_PATH, NODE_OPTIONS, and BASH_ENV are refused; names that affect program lookup or login identity (PATH, HOME, SHELL, and similar) warn in the preview. If the same variable is also set in another environment.d file or outside the managed block in ~/.profile, the preview warns which assignment may win.
+
+## Import, audit, and PATH cleanup
+
+Import pastes KEY=VALUE lines (optional export prefix, # comments, single or double quotes, quoted values may span lines) into one target file: existing names are updated, new names are added, all in one previewed change with one backup. Duplicates inside the paste, code-loading names, and unparsable lines refuse the whole import; the limit is 200 variables. The cross-file audit lists duplicates inside a file, the same name in several environment.d files (the lexicographically latest file wins at login), names set in both environment.d and the .profile block, code-loading names already present, empty values, and values that expand a $ reference at login. Editor entries also show when a saved value differs from the current process or is not in it. In the PATH view, Preview cleaned PATH fills the editor form with a proposal that drops empty and duplicate entries (and, only if you tick them, relative entries and missing directories); nothing is written until you preview and confirm in the editor. Non-secret variables can be copied as NAME=value or as a quoted export line; secret, empty, and truncated values are never copied.
 
 ## Compare PATH entries
 
@@ -32,7 +36,7 @@ Paste two PATH values, or load the current PATH and a PATH saved in your user en
 
 ## Backups and restore
 
-Before every confirmed edit or restore, a timestamped backup (name.envforge-backup-YYYYMMDD-HHMMSS-mmm) is saved next to the original with owner-only permissions. The Backups view lists them; restoring previews first and backs up the current file, so a restore can itself be undone.
+Before every confirmed edit or restore, a timestamped backup (name.envforge-backup-YYYYMMDD-HHMMSS-mmm-xxxxxx) is saved next to the original with owner-only permissions. The Backups view lists them; restoring previews first and backs up the current file, so a restore can itself be undone.
 
 ## Export
 
@@ -52,7 +56,7 @@ EnvForge works fully offline and sends no data over the network. It reads the cu
 
 ## Pro and sponsorship
 
-Planned architecture only in this release: no checkout, no wallet address, and no paid feature is required. Official details will be published by A.R.J when available.
+Planned architecture only in this release: no checkout, no wallet address, and no paid feature is required. Official details will be published under A.R.J when available.
 
 ## Troubleshooting
 

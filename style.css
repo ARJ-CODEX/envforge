@@ -109,7 +109,7 @@ tbody tr.selected{background:#26200f;outline:1px solid var(--gold)}
 }
 body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after{
   animation:none!important;transition:none!important}
-/* EnvForge additions by A.R.J */
+/* EnvForge additions — A.R.J */
 .drawer-head{display:flex;align-items:center;justify-content:space-between;color:var(--gold2);
   font-weight:700;font-size:18px;padding:4px 4px 12px}
 .drawer{padding-top:16px;overflow-y:auto}
@@ -141,7 +141,7 @@ input[type=number]{width:84px}
 /* Card values such as IPv4 addresses should not wrap mid-address. */
 .cards{grid-template-columns:repeat(auto-fit,minmax(184px,1fr))}
 .card .value{font-size:27px;overflow-wrap:normal;word-break:keep-all}
-/* EnvForge additions by A.R.J */
+/* EnvForge additions — A.R.J */
 textarea{width:100%;background:var(--surface2);color:var(--text);border:1px solid var(--line);
   border-radius:9px;padding:10px 12px;font-size:14px;font-family:ui-monospace,Menlo,Consolas,monospace;
   overflow-wrap:anywhere;resize:vertical}
@@ -198,3 +198,30 @@ input[type=search]{min-width:min(220px,100%)}
 .list-row .grow,.shortcut-row .grow{min-width:min(220px,100%)}
 pre,code{overflow-wrap:anywhere}
 .modal,.toast{max-width:min(94vw,640px);overflow-wrap:anywhere}
+
+/* A.R.J links: menu footer plus attached fixed bottom bar. The drawer,
+   scrim, modal and toast all stop above the bar so nothing overlaps it,
+   and main content gets matching bottom padding for scroll end. */
+:root{--arj-footer:82px}
+main{padding-bottom:calc(48px + var(--arj-footer))}
+.drawer{bottom:var(--arj-footer)}
+.scrim{bottom:var(--arj-footer)}
+.modal-wrap{bottom:var(--arj-footer)}
+.toast{bottom:calc(var(--arj-footer) + 16px)}
+.drawer-foot{margin-top:auto;padding-top:10px}
+.drawer-foot p{margin:0 0 4px;color:var(--muted);font-size:13px;text-align:center}
+.arj-footer{position:fixed;left:0;right:0;bottom:0;height:var(--arj-footer);z-index:45;
+  background:linear-gradient(180deg,#14141a,#0c0c0f);border-top:1px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 10px}
+.arj-links{display:flex;align-items:center;justify-content:center;gap:14px}
+.arj-links a{width:46px;height:46px;flex:none;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#f6d365;background:linear-gradient(160deg,#23232f,#101016);border:1px solid rgba(232,183,58,.55);box-shadow:0 8px 20px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,240,190,.28);transition:transform .18s ease}
+.arj-links a:hover{transform:translateY(-2px) scale(1.04);border-color:#e01e2b}
+.arj-links a:active{transform:scale(.93)}
+.arj-links svg{width:25px;height:25px;fill:currentColor}
+.arj-links img{width:100%;height:100%;object-fit:cover;display:block}
+.drawer-foot .arj-links{margin:10px 0 2px}
+.arj-copy{margin:5px 0 0;text-align:center;color:#aa9c78;font-size:11px;line-height:1.2;letter-spacing:.4px}
+@media(prefers-reduced-motion:reduce){.arj-links a{transition:none}}
+body.reduced-motion .arj-links a{transition:none}
+.var-value{white-space:pre-wrap}
+.pill.expands{border-color:var(--gold);color:var(--gold2)}

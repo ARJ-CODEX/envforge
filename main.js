@@ -1,9 +1,11 @@
 'use strict';
-/* EnvForge main process by A.R.J. Least-privilege IPC, no shell,
+/* EnvForge main process — A.R.J. Least-privilege IPC, no shell,
    sandboxed renderer, single instance, children killed on quit.
    Secret values cross IPC only for an explicit per-variable reveal. */
 const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const fsp = require('fs/promises');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const path = require('path');
 const core = require('./core');
 const engine = require('./engine');
@@ -13,21 +15,42 @@ let settings = core.validateSettings(null);
 
 function settingsPath() { return path.join(app.getPath('userData'), 'settings.json'); }
 async function loadSettings() {
-  try { settings = core.validateSettings(JSON.parse(await fsp.readFile(settingsPath(), 'utf8'))); }
-  catch { settings = core.validateSettings(null); }
-  return settings;
-}
-async function saveSettings(next) {
-  settings = core.validateSettings(next);
-  await fsp.mkdir(path.dirname(settingsPath()), { recursive: true });
-  const tmp = settingsPath() + '.tmp-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
   try {
-    await fsp.writeFile(tmp, JSON.stringify(settings, null, 2), { mode: 0o600, flag: 'wx' });
-    await fsp.rename(tmp, settingsPath());
-  } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
+    const st = await fsp.stat(settingsPath());
+    if (!st.isFile() || st.size > 65536) throw new Error('settings too large');
+    settings = core.validateSettings(JSON.parse(await fsp.readFile(settingsPath(), 'utf8')));
+  } catch { settings = core.validateSettings(null); }
   return settings;
 }
-const guard = fn => async (_e, input) => {
+let settingsQueue = Promise.resolve();
+function saveSettings(next) {
+  const run = settingsQueue.then(async () => {
+    const validated = core.validateSettings(next);
+    await fsp.mkdir(path.dirname(settingsPath()), { recursive: true });
+    const body = JSON.stringify(validated, null, 2);
+    const tmp = settingsPath() + '.tmp-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    try {
+      await fsp.writeFile(tmp, body, { mode: 0o600, flag: 'wx' });
+      await fsp.rename(tmp, settingsPath());
+    } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
+    const back = await fsp.readFile(settingsPath(), 'utf8');
+    if (back !== body) throw new Error('Settings read-back verification failed; previous settings kept.');
+    settings = validated; // commit only after verified write
+    return settings;
+  });
+  settingsQueue = run.catch(() => {});
+  return run;
+}
+function senderOk(event) {
+  try {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
+    const frame = event.senderFrame;
+    if (!frame) return false;
+    return frame.url === pathToFileURL(path.join(__dirname, 'index.html')).href;
+  } catch { return false; }
+}
+const guard = fn => async (event, input) => {
+  if (!senderOk(event)) return { ok: false, error: 'Refused: unexpected sender.' };
   try { return await fn(input); }
   catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 300) }; }
 };
@@ -54,11 +77,28 @@ async function forbiddenExportPath(filePath) {
     return false;
   } catch { return true; }
 }
-async function writeExportVerified(filePath, body, mode) {
+async function writeExportVerified(filePath, body) {
   if (await forbiddenExportPath(filePath)) {
     return { ok: false, error: 'Refusing to export into a system folder (/proc, /sys, or /dev). Choose a normal folder.' };
   }
-  await fsp.writeFile(filePath, body, mode ? { encoding: 'utf8', mode } : 'utf8');
+  try {
+    const lst = await fsp.lstat(filePath);
+    if (lst.isSymbolicLink()) {
+      return { ok: false, error: 'Refusing to export through a symlinked file. Choose the real file or a new name.' };
+    }
+    if (!lst.isFile()) return { ok: false, error: 'Export target is not a regular file.' };
+  } catch (e) { if (!e || e.code !== 'ENOENT') return { ok: false, error: 'Export target could not be checked.' }; }
+  const dir = path.dirname(path.resolve(filePath));
+  const tmp = path.join(dir, `.envforge-export-${crypto.randomBytes(8).toString('hex')}`);
+  try {
+    const fh = await fsp.open(tmp, 'wx', 0o600);
+    try { await fh.writeFile(body, 'utf8'); await fh.sync(); }
+    finally { await fh.close(); }
+    await fsp.rename(tmp, filePath);
+  } catch (e) {
+    await fsp.unlink(tmp).catch(() => {});
+    return { ok: false, error: `Export could not be written (${e.code || e.message}).` };
+  }
   const back = await fsp.readFile(filePath, 'utf8');
   if (back !== body) return { ok: false, error: 'Export read-back verification failed: the file on disk does not match the report. Nothing was trusted.' };
   return { ok: true, filePath };
@@ -74,7 +114,9 @@ async function writeExportVerified(filePath, body, mode) {
    unless unsaved data or a running operation is involved. */
 let arjAllowClose = false;
 let arjClosePromptOpen = false;
-const arjMainCloseState = null;
+const arjMainCloseState = () => engine.isMutating()
+  ? { running: true, detail: 'An environment change is being written right now; exiting may interrupt it. Its backup is written first.' }
+  : null;
 const arjCleanupBeforeExit = () => { engine.killAllChildren(); };
 async function arjRendererCloseState(target) {
   try {
@@ -140,6 +182,9 @@ function createWindow() {
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.removeMenu();
+  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  win.webContents.session.setPermissionCheckHandler(() => false);
+  win.webContents.on('will-attach-webview', e => e.preventDefault());
   win.loadFile(path.join(__dirname, 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -160,12 +205,13 @@ else {
     ipcMain.handle('ef:systemd', guard(() => engine.systemdEnvironment()));
     ipcMain.handle('ef:reveal', guard(input => engine.reveal(input)));
     ipcMain.handle('ef:plan-edit', guard(input => engine.planEdit(input)));
+    ipcMain.handle('ef:plan-import', guard(input => engine.planImport(input)));
     ipcMain.handle('ef:plan-restore', guard(input => engine.planRestore(input)));
     ipcMain.handle('ef:confirm-plan', guard(input => engine.confirmPlan(input)));
     ipcMain.handle('ef:cancel-plan', guard(input => engine.cancelPlan(input)));
-    ipcMain.handle('ef:settings-get', () => settings);
+    ipcMain.handle('ef:settings-get', guard(() => settings));
     ipcMain.handle('ef:settings-set', guard(input => saveSettings(input)));
-    ipcMain.handle('ef:export', async (_e, input) => {
+    ipcMain.handle('ef:export', guard(async input => {
       const kind = input && input.kind;
       if (!['json', 'text'].includes(kind)) return { ok: false, error: 'Invalid export type.' };
       // Generated in the main process from fresh data, always redacted,
@@ -178,9 +224,17 @@ else {
       });
       if (canceled || !filePath) return { ok: false, canceled: true };
       const body = kind === 'json' ? JSON.stringify(report, null, 2) + '\n' : core.buildReportText(report);
-      return writeExportVerified(filePath, body, 0o600);
-    });
-    ipcMain.handle('ef:open-github', () => shell.openExternal('https://github.com/ARJ-CODEX'));
+      return writeExportVerified(filePath, body);
+    }));
+    ipcMain.handle('ef:open-github', guard(() => shell.openExternal('https://github.com/ARJ-CODEX')));
+    ipcMain.handle('ef:open-link', guard(input => {
+      const url = input && input.url;
+      if (!['https://github.com/ARJ-CODEX', 'https://arj-apps.pages.dev',
+            'https://arj-donate.pages.dev'].includes(url)) {
+        return { ok: false, error: 'Refused: link is not on the allowlist.' };
+      }
+      return shell.openExternal(url).then(() => ({ ok: true }));
+    }));
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 — December 27, 2026
+
+- Bulk import of KEY=VALUE lines into environment.d or the .profile managed block in one previewed, backed-up change; cross-file audit; cleaned-PATH proposal; copy as NAME=value or export line; saved-versus-process difference flags.
+- Parser hardening: quoted/continued environment.d values and heredoc or multi-line-string markers in ~/.profile are never mistaken for assignments; shell-word parsing for managed-block exports; comment lines inside the block are preserved; CRLF files keep their line endings.
+- Secret masking widened (more token shapes, credential URLs with an empty user, PAT names, secret references); empty secret values preview as empty; PATH entries that look like secrets are redacted.
+- A.R.J links (GitHub, apps home, support) in the menu and in a fixed bottom bar above © A.R.J.
+
 ## 1.0.2 — December 18, 2026
 
 - Scrollability fix: the navigation drawer now scrolls vertically (`overflow-y: auto`), so all drawer items and the drawer footer stay reachable in short windows and at larger font sizes. Found in the December 18, 2026 scrollability audit.
@@ -18,7 +25,7 @@
 
 ## 1.0.0
 
-- Initial release by A.R.J: redacted environment viewer, PATH analysis,
+- Initial release — A.R.J: redacted environment viewer, PATH analysis,
   safe environment.d and .profile managed-block editor with preview,
   confirmation, backups and restore, PATH comparison, systemd user
   environment comparison, redacted report export, guide, and settings.

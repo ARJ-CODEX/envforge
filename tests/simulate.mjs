@@ -1,4 +1,4 @@
-// EnvForge seeded fake-home simulation by A.R.J.
+// EnvForge seeded fake-home simulation — A.R.J.
 // Real filesystem, real engine, fake home and fake secrets only.
 // Covers snapshot redaction, PATH facts, edit+backup+restore, cancel,
 // stale plans, hostile injection, symlink refusal, and secret leakage.

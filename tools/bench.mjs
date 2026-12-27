@@ -1,4 +1,4 @@
-// EnvForge benchmark by A.R.J: JavaScript secret classification (the
+// EnvForge benchmark — A.R.J: JavaScript secret classification (the
 // shipped core.js path) versus a Rust helper process, identical input and
 // identical output required. Rust timing includes process spawn and stdin
 // transfer, because that is how a helper would actually be used.

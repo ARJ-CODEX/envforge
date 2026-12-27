@@ -2,7 +2,7 @@
 
 FORGE brand. Owner and author: A.R.J. Official GitHub: https://github.com/ARJ-CODEX — repository: https://github.com/ARJ-CODEX/envforge
 
-Environment variable viewer and safe user-environment editor for Ubuntu, by A.R.J.
+Environment variable viewer and safe user-environment editor for Ubuntu — A.R.J.
 
 EnvForge shows the current process environment with secret values redacted by
 default, analyzes PATH entry by entry (existence, search permission, executable
@@ -27,6 +27,16 @@ and never executes shell commands.
   Two-phase plan-token flow: preview, confirm or cancel, backup, atomic
   write, stale-file detection, symlink refusal, strict name/value
   validation, injection rejection, code-loading names refused.
+- Bulk import: paste KEY=VALUE lines into one target file in a single
+  previewed, backed-up change (200-variable cap; duplicates in the paste
+  and code-loading names refuse the whole import).
+- Cross-file audit: duplicates in a file, the same name across
+  environment.d files with the login winner, environment.d versus
+  .profile conflicts, code-loading names already present, empty and
+  expanding values; editor entries flag values that differ from the
+  current process.
+- PATH cleanup proposal: drop empty/duplicate entries (relative and
+  missing only on request) into the editor form for preview/confirm.
 - Compare: PATH A versus B, including precedence changes and duplicates.
 - Backups: list and restore timestamped owner-only backups; restores also
   preview and back up first.
@@ -36,10 +46,10 @@ and never executes shell commands.
 
 ## Install
 
-- AppImage: `chmod +x EnvForge-1.0.2-linux-x86_64.AppImage`, then run it.
-- Debian package: `sudo apt install ./EnvForge-1.0.2-linux-amd64.deb`.
+- AppImage: `chmod +x EnvForge-1.0.3-linux-x86_64.AppImage`, then run it.
+- Debian package: `sudo apt install ./EnvForge-1.0.3-linux-amd64.deb`.
 
-Verify downloads first with `sha256sum -c SHA256SUMS.txt`. Packages are
+Verify downloads first with `sha256sum -c SHA256SUMS`. Packages are
 unsigned; the checksums are the integrity check. See `GUIDE.md` for the full
 user guide and `RELEASE_NOTES.md` for this release.
 
@@ -58,9 +68,9 @@ Proprietary A.R.J License. See `LICENSE`. Copyright (c) A.R.J.
 
 ## Download
 
-EnvForge 1.0.2 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+EnvForge 1.0.3 for Linux x86-64 (AppImage and `.deb`, unsigned) is published under
 A.R.J at https://github.com/ARJ-CODEX/envforge/releases — download the
-`EnvForge-1.0.2-linux-x86_64.AppImage` or `EnvForge-1.0.2-linux-amd64.deb` asset
+`EnvForge-1.0.3-linux-x86_64.AppImage` or `EnvForge-1.0.3-linux-amd64.deb` asset
 and verify it against the release `SHA256SUMS` file before running.
 
 ## Closing the app

@@ -1,4 +1,4 @@
-// Permanent-test audit regression tests by A.R.J (2026-12-17, group D):
+// Permanent-test audit regression tests — A.R.J (2026-12-17, group D):
 // main-process claim, truncated flags for every cap.
 import test from 'node:test';
 import assert from 'node:assert/strict';
